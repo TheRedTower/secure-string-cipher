@@ -75,12 +75,32 @@ def _sync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+# Errors meaning the filesystem has no hard links, such as FAT and exFAT.
+_NO_LINKS = {
+    errno.EPERM,
+    getattr(errno, "ENOTSUP", -1),
+    getattr(errno, "EOPNOTSUPP", -1),
+}
+
+
 def _publish_new(temp: Path, path: Path) -> None:
     """Move `temp` to `path` atomically, never replacing an existing file."""
     if os.name == "nt":
         os.rename(temp, path)  # Windows rename never replaces a file
         return
-    os.link(temp, path)  # fails with FileExistsError if `path` exists
+    try:
+        os.link(temp, path)  # fails with FileExistsError if `path` exists
+    except OSError as error:
+        if error.errno not in _NO_LINKS:
+            raise
+        # No hard links here: claim the name, then move over the empty file.
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE))
+        try:
+            os.replace(temp, path)
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
+        return
     os.unlink(temp)
 
 
@@ -97,7 +117,8 @@ def write_atomic(
     The move is the commit point. Only NotDurable can be raised after it,
     and then the new file is in place.
     """
-    temp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    # Not named after `path`: a long name plus a suffix can pass the limit.
+    temp = path.with_name(f".ssc-{secrets.token_hex(8)}.tmp")
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _BINARY
     fd = os.open(temp, flags, FILE_MODE)
     try:

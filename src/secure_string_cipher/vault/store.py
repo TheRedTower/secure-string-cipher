@@ -279,7 +279,8 @@ def _read(path: Path, credentials: access.Credentials) -> Session:
     sink = _Bounded()
     key = payload.payload_key(opened.file_key, opened.header.fixed)
     payload.decrypt(key, io.BytesIO(old_payload), sink)
-    return Session(path, opened, old_payload, doc.parse(bytes(sink.data)))
+    # Written to the real file: replacing a symlink would orphan the vault.
+    return Session(path.resolve(), opened, old_payload, doc.parse(bytes(sink.data)))
 
 
 def load(credentials: access.Credentials, path: Path | None = None) -> doc.Document:

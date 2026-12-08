@@ -63,6 +63,16 @@ def test_no_vault_is_a_vault_error(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_symlinked_vault_stays_a_symlink(vector_vault: Path) -> None:
+    """Audit finding 4: a write used to replace the link with a new vault."""
+    link = vector_vault.with_name("link.ssc")
+    link.symlink_to(vector_vault.name)
+    with store.edit(MASTER, link) as session:
+        session.document = doc.Document(entries=(entry("home"),))
+    assert link.is_symlink()
+    assert [e.label for e in store.load(MASTER, vector_vault).entries] == ["home"]
+
+
 def test_create_then_load(tmp_path: Path) -> None:
     path = tmp_path / "data" / "ssc" / "vault.ssc"
     store.create("hunter2 but longer", path)

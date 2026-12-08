@@ -90,6 +90,7 @@ def _only_passwords(factors: Sequence[access.Factor]) -> bool:
 def add(ctx: Context, path: Path, spec: str) -> None:
     """`ssc access add <file> --grant <spec>`. Only someone who can open the
     file can add a way in."""
+    path = path.resolve()  # a symlink's target is changed, not the link
     tokens = specs.parse_grant(spec)
     saved: fs.NotDurable | None = None
     with ExitStack() as stack:
@@ -124,6 +125,7 @@ def add(ctx: Context, path: Path, spec: str) -> None:
 
 def remove(ctx: Context, path: Path, grant: str) -> None:
     """`ssc access remove <file> --grant <gN>`. Removal, not revocation."""
+    path = path.resolve()
     index = vaults.grant_index(grant)
 
     def write(out: BinaryIO) -> None:
@@ -150,6 +152,7 @@ def remove(ctx: Context, path: Path, grant: str) -> None:
 def apply(ctx: Context, path: Path, profile: str) -> None:
     """`ssc access apply <file> --profile <name>`: replace the file's grants
     with the profile's, under the same file key."""
+    path = path.resolve()
     saved: fs.NotDurable | None = None
     with ExitStack() as stack:
 
@@ -260,6 +263,7 @@ def rotate(
     dropped, even where its secret was also supplied another way, such as
     a key file holding the same key, so it opens none of the new contents.
     """
+    path = path.resolve()
 
     def write(out: BinaryIO) -> None:
         with path.open("rb") as handle:

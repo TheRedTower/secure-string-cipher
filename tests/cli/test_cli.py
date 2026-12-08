@@ -352,7 +352,7 @@ def test_revoke_asks_first_and_never_strands_a_file(
     terminal.lines.append("y")
     stuck = ssc("vault", "revoke", "laptop", "--scan", ".")
     assert stuck.code == 3
-    assert "Every way into only.ssc" in stuck.said
+    assert "Every way into" in stuck.said
     assert '"laptop" is not revoked' in stuck.err
     terminal.tty = False
     assert "laptop\tkey\tactive" in ssc("vault", "list").out
