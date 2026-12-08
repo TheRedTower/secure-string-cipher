@@ -5,7 +5,10 @@ works. It says "unlock with", never "grant" or "factor"."""
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import os
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 
@@ -29,9 +32,15 @@ Screen = Callable[[Context, Ui], None]
 
 def _path(answer: str) -> Path:
     """A typed or dragged-in path: terminals quote a dragged file, or escape
-    its spaces."""
+    its spaces and characters such as brackets and `&`."""
     text = answer.strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+    words: list[str] = []
+    if os.name != "nt":  # on Windows a backslash separates folders
+        with contextlib.suppress(ValueError):  # such as a lone apostrophe
+            words = shlex.split(text)
+    if len(words) == 1:
+        text = words[0]
+    elif len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
         text = text[1:-1]
     elif "\\ " in text:
         text = text.replace("\\ ", " ")

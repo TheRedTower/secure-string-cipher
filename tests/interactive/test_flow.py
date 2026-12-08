@@ -4,6 +4,7 @@ with a scripted Ui."""
 from __future__ import annotations
 
 import io
+import os
 import re
 from pathlib import Path
 
@@ -543,3 +544,21 @@ def test_turning_the_keychain_off_says_so(ctx: Context, ui: ScriptedUi) -> None:
     with_vault(ctx, ui)
     run(ctx, ui, "Settings", "Use this device's keychain: on", True)
     assert "✓ This device's keychain no longer unlocks the vault" in ui.said
+
+
+@pytest.mark.parametrize(
+    ("typed", "path"),
+    [
+        ("'report (1).pdf'", "report (1).pdf"),
+        ("my file.txt", "my file.txt"),  # typed, not dragged
+        ("Tom's notes.txt", "Tom's notes.txt"),
+        pytest.param(
+            r"report\ \(1\)\ \&\ more.pdf",
+            "report (1) & more.pdf",
+            marks=pytest.mark.skipif(os.name == "nt", reason="POSIX escapes"),
+        ),
+    ],
+)
+def test_a_dragged_in_path(typed: str, path: str) -> None:
+    """Audit finding 11: macOS escapes brackets and `&` as well as spaces."""
+    assert flow._path(typed) == Path(path)
