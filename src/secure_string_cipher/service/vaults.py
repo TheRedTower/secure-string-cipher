@@ -111,7 +111,13 @@ def init(ctx: Context, *, device_key: bool = True, recovery_code: bool = False) 
         return
     with store.edit(access.Credentials(passwords=[master]), ctx.vault_path) as session:
         if chain is not None:
-            keychain.add_device(session, chain)
+            try:
+                keychain.add_device(session, chain)
+            except VaultError as error:  # the vault is still made, as below
+                ctx.prompter.notice(
+                    f"{error} This device will ask for the master password "
+                    "each time; ssc vault add-device tries again."
+                )
         elif device_key:
             ctx.prompter.notice(
                 "No OS keychain is available, so this device will ask for the "

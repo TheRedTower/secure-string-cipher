@@ -63,6 +63,23 @@ def test_status_without_a_vault_or_keychain(ctx: Context, prompter: Prompter) ->
     assert prompter.notices[-1].startswith("No OS keychain is available")
 
 
+def test_a_refused_keychain_still_makes_the_whole_vault(
+    ctx: Context, prompter: Prompter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit finding 10: the vault was left without its recovery code."""
+    assert ctx.keychain is not None
+
+    def refuse(service: str, username: str, password: str) -> None:
+        raise RuntimeError("locked")
+
+    monkeypatch.setattr(ctx.keychain, "set_password", refuse)
+    prompter.new_masters.append(MASTER)
+    vaults.init(ctx, recovery_code=True)
+    assert "The keychain refused the vault key" in prompter.notices[-1]
+    assert [title for title, _ in prompter.shown] == ["Vault recovery code"]
+    assert vaults.status(ctx).state == State.LOCKED
+
+
 def test_init_with_a_recovery_code(ctx: Context, prompter: Prompter) -> None:
     prompter.new_masters.append(MASTER)
     vaults.init(ctx, device_key=False, recovery_code=True)
