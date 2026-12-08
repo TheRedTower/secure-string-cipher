@@ -18,10 +18,10 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
 
-from argon2.low_level import Type, hash_secret_raw
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from secure_string_cipher.errors import CannotOpen, FormatError, Reason
@@ -102,16 +102,13 @@ def password_secret(password: str, salt: bytes) -> bytes:
     """Argon2id over the NFC-normalised password (ACCESS.md section 2.1)."""
     if not password:
         raise ValueError("A password cannot be empty.")
-    return hash_secret_raw(
-        unicodedata.normalize("NFC", password).encode("utf-8"),
-        salt,
-        time_cost=ARGON2_TIME_COST,
+    return Argon2id(  # version 0x13, the only one cryptography implements
+        salt=salt,
+        length=SECRET_SIZE,
+        iterations=ARGON2_TIME_COST,
+        lanes=ARGON2_PARALLELISM,
         memory_cost=ARGON2_MEMORY_KIB,
-        parallelism=ARGON2_PARALLELISM,
-        hash_len=SECRET_SIZE,
-        type=Type.ID,
-        version=19,
-    )
+    ).derive(unicodedata.normalize("NFC", password).encode("utf-8"))
 
 
 def new_password(password: str, *, salt: bytes | None = None) -> NewFactor:
