@@ -90,9 +90,9 @@ def _rename_no_replace(temp: Path, path: Path) -> None:
     Where neither exists, refuse rather than risk replacing a file."""
     libc = ctypes.CDLL(None, use_errno=True)
     src, dst = os.fsencode(temp), os.fsencode(path)
-    if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+    if hasattr(libc, "renamex_np"):  # macOS
         result = libc.renamex_np(src, dst, 0x4)  # RENAME_EXCL
-    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+    elif hasattr(libc, "renameat2"):  # Linux, glibc 2.28 or newer
         result = libc.renameat2(-100, src, -100, dst, 0x1)  # AT_FDCWD, NOREPLACE
     else:
         raise OSError(errno.ENOTSUP, "This drive cannot save a file safely", path)
