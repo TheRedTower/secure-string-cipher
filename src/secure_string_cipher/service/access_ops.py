@@ -252,15 +252,18 @@ def _rebuild(
     return [o[k][1]() for o, k in zip(options, picked, strict=True)]
 
 
-def _ask_missing(opener: files.Opener, grant: access.Grant) -> bool:
+def _ask_missing(opener: files.Opener, grant: access.Grant, name: str) -> bool:
     """Ask for a typed password or recovery code that `grant` needs, as
     ACCESS.md section 5 requires; False if it needs neither."""
     kinds = {f.kind for f in grant.factors or ()}
+    if not kinds & {access.PASSWORD, access.VAULT_PASSWORD, access.RECOVERY}:
+        return False
+    opener.ctx.prompter.notice(f"Keeping {name} needs what it was made with.")
     if kinds & {access.PASSWORD, access.VAULT_PASSWORD}:
         opener.ask_password()
     if access.RECOVERY in kinds:
         opener.ask_recovery()
-    return bool(kinds & {access.PASSWORD, access.VAULT_PASSWORD, access.RECOVERY})
+    return True
 
 
 def rotate(
@@ -289,11 +292,13 @@ def rotate(
                     removed.append(f"g{i}")
                     continue
                 rebuilt = _rebuild(opened, grant, creds)
-                if rebuilt is None and not force:
-                    ctx.prompter.notice(f"Keeping g{i} needs what it was made with.")
-                    if _ask_missing(opener, grant):
-                        creds = opener.credentials()
-                        rebuilt = _rebuild(opened, grant, creds)
+                if (
+                    rebuilt is None
+                    and not force
+                    and _ask_missing(opener, grant, f"g{i}")
+                ):
+                    creds = opener.credentials()
+                    rebuilt = _rebuild(opened, grant, creds)
                 if rebuilt is None:
                     dropped.append(f"g{i}")
                 else:
