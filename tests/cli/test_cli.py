@@ -211,7 +211,7 @@ def test_vault_entries_open_files_without_asking(
 ) -> None:
     status = ssc("vault", "status")
     assert "unlocked with this device" in status.out
-    made = ssc("vault", "add", "work", "--password", "--generate", "--show")
+    made = ssc("vault", "add", "work", "--password", "--generate")
     assert made.code == 0, made.err
     generated = made.out.strip()
     assert len(generated.split()) == passwords.DEFAULT_WORDS
@@ -330,10 +330,33 @@ def test_revoke_scans_and_offers_to_rotate(ssc: Run, vault: None, report: Path) 
     for name, grants in (("a", ["vault:laptop", "vault:usb"]), ("b", ["vault:usb"])):
         flags = [x for g in grants for x in ("--grant", g)]
         assert ssc("encrypt", "report.txt", "-o", f"docs/{name}.ssc", *flags).code == 0
-    found = ssc("vault", "revoke", "laptop", "--scan", "docs")
-    assert found.code == 0
+    found = ssc("vault", "revoke", "laptop", "--scan", "docs", "--force")
+    assert found.code == 0, found.err
     assert found.out.split() == [str(Path("docs/a.ssc"))]
     assert "anyone with a copy" in found.said
+    assert ssc("access", "show", "docs/a.ssc").out == 'g1: key "usb"\n'
+
+
+def test_revoke_asks_first_and_never_strands_a_file(
+    ssc: Run, terminal: Terminal, vault: None, report: Path
+) -> None:
+    """Audit finding 1: revoking the only way into a file used to lock it
+    out for good. The file is rotated first, and the entry is revoked
+    only if every file found could be."""
+    assert ssc("vault", "add", "laptop", "--key").code == 0
+    assert ssc("encrypt", "report.txt", "-o", "only.ssc", "--vault", "laptop").code == 0
+    assert ssc("vault", "revoke", "laptop").err == "ssc: Not revoked.\n"  # no TTY
+    typo = ssc("vault", "revoke", "laptop", "--scan", "nowhere", "--force")
+    assert typo.code == 1 and "nowhere is not a folder" in typo.err
+    terminal.tty = True
+    terminal.lines.append("y")
+    stuck = ssc("vault", "revoke", "laptop", "--scan", ".")
+    assert stuck.code == 3
+    assert "Every way into only.ssc" in stuck.said
+    assert '"laptop" is not revoked' in stuck.err
+    terminal.tty = False
+    assert "laptop\tkey\tactive" in ssc("vault", "list").out
+    assert ssc("decrypt", "only.ssc", "-o", "back.txt").code == 0
 
 
 def test_keys_profiles_generate_and_shred(
@@ -489,9 +512,10 @@ def test_a_failed_rotation_does_not_stop_the_rest_and_is_an_error(
     terminal.tty = True
     terminal.lines.append("y")
     done = ssc("vault", "revoke", "laptop", "--scan", "docs")
-    assert done.code == 4
+    assert done.code == 3
     assert "a.ssc: Permission denied" in done.said
-    assert "1 of 2 files could not be rotated." in done.err
+    assert '1 of 2 files could not be rotated, so "laptop" is not revoked' in done.err
+    assert "laptop\tkey\tactive" in ssc("vault", "list").out
     assert ssc("access", "show", "docs/b.ssc").out.split("\n")[0] == 'g1: key "usb"'
 
 

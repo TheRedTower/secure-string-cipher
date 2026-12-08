@@ -56,6 +56,12 @@ def test_a_short_password_is_refused_and_a_weak_one_warned(ctx: Context) -> None
     assert len(ctx.prompter.notices) == 1
 
 
+def test_a_long_password_is_rated_not_refused(ctx: Context) -> None:
+    """Audit finding 2: zxcvbn refuses over 72 characters."""
+    passwords.check(ctx, "correct horse battery staple " * 4)
+    passwords.check(ctx, passwords.generate(12))
+
+
 def test_generated_passphrases() -> None:
     words = passwords.generate().split(" ")
     assert len(words) == 6 and all(w in passwords.wordlist() for w in words)

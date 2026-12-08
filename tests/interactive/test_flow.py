@@ -285,6 +285,7 @@ def test_an_archived_entry_can_still_be_revoked(ctx: Context, ui: ScriptedUi) ->
         '"work"  (password, archived)',
         "Revoke",
         "",
+        True,
         "Back",
     )
     assert [e.status for e in vaults.list_entries(ctx)] == ["revoked"]
@@ -533,8 +534,9 @@ def test_one_file_failing_to_rotate_does_not_stop_the_rest(
         "Vault", "Archive or revoke", '"laptop"', "Revoke", "docs", True,
         "Back",
     )  # fmt: skip
-    assert any(s.endswith("a.ssc: Permission denied.") for s in ui.said)
+    assert any(s.endswith("a.ssc: Permission denied") for s in ui.said)
     assert access_ops.show(ctx, docs / "b.ssc") == ['g1: key "usb"']
+    assert [e.status for e in vaults.list_entries(ctx)][0] == "active"
 
 
 def test_turning_the_keychain_off_says_so(ctx: Context, ui: ScriptedUi) -> None:

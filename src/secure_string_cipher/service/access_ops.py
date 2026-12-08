@@ -16,7 +16,7 @@ from typing import BinaryIO
 
 from secure_string_cipher import fs
 from secure_string_cipher.engine import access, container, payload
-from secure_string_cipher.errors import CannotOpen, InputError, VaultError
+from secure_string_cipher.errors import CannotOpen, InputError, SSCError, VaultError
 from secure_string_cipher.service import files, vaults
 from secure_string_cipher.service import grants as specs
 from secure_string_cipher.service.context import Context
@@ -308,3 +308,24 @@ def rotate(
     ctx.prompter.notice("Rotated. Old copies of this file still open as they did.")
     if late is not None:
         raise late
+
+
+def revoke(ctx: Context, label: str, found: Sequence[Path]) -> None:
+    """`ssc vault revoke`: rotate each file in `found` without the entry,
+    then revoke it. Revoking comes last, and not at all if a file fails,
+    since until it is rotated that file may open only with this entry."""
+    failed = 0
+    for path in found:  # one file failing does not stop the rest
+        try:
+            rotate(ctx, path, without=label)
+        except (SSCError, OSError) as error:
+            failed += 1
+            reason = error.strerror if isinstance(error, OSError) else None
+            ctx.prompter.notice(f"{path}: {reason or error}")
+    if failed:
+        raise VaultError(
+            f'{failed} of {len(found)} files could not be rotated, so "{label}" '
+            "is not revoked. Fix them and try again, or revoke it without "
+            "searching a folder."
+        )
+    vaults.revoke(ctx, label)

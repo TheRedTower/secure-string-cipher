@@ -282,9 +282,9 @@ def test_the_vault_commands(vault: Ssc) -> None:
     ssc, master = vault, Master(SSC_MASTER_PASSWORD=MASTER)
     assert "locked" in ssc.ok("vault", "status").text  # no device key here
     generated = ssc.ok(
-        "vault", "add", "web", "--password", "--generate", "--show", **master
+        "vault", "add", "web", "--password", "--generate", **master
     ).text.split()
-    assert len(generated) == 6  # --show prints it, the one time it is shown
+    assert len(generated) == 6  # printed, the one time it is shown
     ssc.ok("vault", "add", "laptop", "--key", **master)
     assert ssc("vault", "add", "code", "--recovery-code", **master).code == 1  # TTY
     listed = ssc.ok("vault", "list", **master).text.splitlines()
@@ -296,8 +296,10 @@ def test_the_vault_commands(vault: Ssc) -> None:
     ssc.ok("encrypt", "report.txt", "--vault", "laptop", **master)
     (ssc.work / "docs").mkdir()
     shutil.copy(ssc.work / "report.txt.ssc", ssc.work / "docs" / "a.ssc")
-    revoked = ssc.ok("vault", "revoke", "laptop", "--scan", "docs", **master)
-    assert revoked.text.split() == [str(Path("docs") / "a.ssc")]
+    found = ssc("vault", "revoke", "laptop", "--scan", "docs", **master)
+    assert found.code == 1 and "Not revoked" in found.err  # no TTY to ask on
+    assert found.text.split() == [str(Path("docs") / "a.ssc")]
+    revoked = ssc.ok("vault", "revoke", "laptop", "--force", **master)
     assert "anyone with a copy" in revoked.err
     assert ssc("decrypt", "report.txt.ssc", "-o", "x", **master).code == 2
 

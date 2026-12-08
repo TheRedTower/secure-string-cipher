@@ -104,7 +104,7 @@ def init(ctx: Context, *, device_key: bool = True, recovery_code: bool = False) 
         raise VaultError(f"There is already a vault at {ctx.vault_path}.")
     if recovery_code:
         require_show(ctx)
-    master = ctx.prompter.new_master_password()
+    master = passwords.check(ctx, ctx.prompter.new_master_password())
     store.create(master, ctx.vault_path)
     chain = ctx.chain() if device_key else None
     if not device_key and not recovery_code:
@@ -255,19 +255,28 @@ def archive(ctx: Context, label: str) -> None:
         session.document = entries.archive(session.document, label)
 
 
-def revoke(ctx: Context, label: str, scan: Path | None = None) -> list[Path]:
-    """`ssc vault revoke`: mark the entry revoked, and list the SSC files
-    under `scan` that it opens, so the caller can offer to rotate them. A
-    copy of the secret still opens them until they are rotated."""
+def uses(ctx: Context, label: str, folder: Path) -> list[Path]:
+    """The SSC files under `folder` that the entry opens, found before it is
+    revoked, so they can be rotated while it still opens them."""
+    if not folder.is_dir():
+        raise InputError(f"{folder} is not a folder.")
     with edit(ctx) as session:
         entry = entries.find(session.document, label)
         others = entries.credentials(session.document)
+    if entry.status == "revoked":
+        raise VaultError(f'The vault entry "{label}" is already revoked.')
+    return _uses(folder, entry, others)
+
+
+def revoke(ctx: Context, label: str) -> None:
+    """Mark the entry revoked. A copy of the secret still opens the files
+    it opens until they are rotated."""
+    with edit(ctx) as session:
         session.document = entries.revoke(session.document, label)
     ctx.prompter.notice(
         f'Revoked "{label}". SSC will refuse it, but anyone with a copy of the '
         "secret can still open the files it opens until they are rotated."
     )
-    return [] if scan is None else _uses(scan, entry, others)
 
 
 def _uses(folder: Path, entry: doc.Entry, others: access.Credentials) -> list[Path]:
@@ -330,7 +339,7 @@ def change_password(ctx: Context) -> None:
     """`ssc vault change-password`: needs the current master password and a
     new one, and rewraps one grant (VAULT.md section 2)."""
     current = _master(ctx)
-    new = ctx.prompter.new_master_password()
+    new = passwords.check(ctx, ctx.prompter.new_master_password())
     with store.edit(access.Credentials(passwords=[current]), ctx.vault_path) as session:
         session.record("vault-unlock")
         session.change_master_password(current, new)
@@ -340,7 +349,7 @@ def change_password(ctx: Context) -> None:
 def reset_password(ctx: Context, code: str) -> None:
     """Set a new master password with the vault's own recovery code."""
     r = recovery.decode(code)
-    new = ctx.prompter.new_master_password()
+    new = passwords.check(ctx, ctx.prompter.new_master_password())
     _require(ctx)
     with store.edit(access.Credentials(recovery_codes=[r]), ctx.vault_path) as session:
         session.record("vault-unlock")

@@ -285,26 +285,20 @@ def _archive_or_revoke(ctx: Context, ui: Ui) -> None:
         return
     answer = ui.path("Folder to search for files it opens (Enter to skip)").strip()
     folder = _path(answer) if answer else None
-    found = vaults.revoke(ctx, entry.label, scan=folder)
-    ui.say(f'✓ Revoked "{entry.label}"')
-    if folder is None:
-        return
-    if not found:
+    found = [] if folder is None else vaults.uses(ctx, entry.label, folder)
+    if folder is not None and not found:
         ui.say(f"No file under {folder} uses it.")
-        return
     for path in found:
         ui.say(f"  {path}")
-    if ui.confirm(
-        f"Rotate these {_plural(len(found), 'file')}, so the revoked secret no "
-        "longer opens their future contents?",
-        default=False,
-    ):
-        for path in found:
-            try:
-                access_ops.rotate(ctx, path, without=entry.label)
-                ui.say(f"✓ Rotated {path}")
-            except (SSCError, OSError) as error:  # the rest still get rotated
-                ui.say(f"✗ {path}: {_message(error)}")
+    question = (
+        f"Rotate these {_plural(len(found), 'file')} without it, then revoke it?"
+        if found
+        else "Revoke it? A file that only it opens will not open again."
+    )
+    if not ui.confirm(question, default=False):
+        return
+    access_ops.revoke(ctx, entry.label, found)
+    ui.say(f'✓ Revoked "{entry.label}"')
 
 
 def vault(ctx: Context, ui: Ui) -> None:

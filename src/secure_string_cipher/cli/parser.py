@@ -153,9 +153,6 @@ def build() -> Parser:
     vadd.add_argument(
         "--generate", action="store_true", help="with --password: a passphrase"
     )
-    vadd.add_argument(
-        "--show", action="store_true", help="with --generate: print it once"
-    )
     command(ops, "list", "list the entries")
     command(ops, "archive", "archive an entry").add_argument("label")
     revoke = command(ops, "revoke", "revoke an entry")
@@ -165,8 +162,9 @@ def build() -> Parser:
         type=Path,
         metavar="FOLDER",
         help="list the files under FOLDER that the entry opens, and offer to "
-        "rotate them",
+        "rotate them before revoking",
     )
+    revoke.add_argument("--force", action="store_true", help="do not ask first")
     command(ops, "change-password", "change the master password")
     command(ops, "add-device", "let this device unlock the vault")
     command(ops, "remove-device", "remove a device's way in").add_argument(

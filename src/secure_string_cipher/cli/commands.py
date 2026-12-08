@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import BinaryIO
 
-from secure_string_cipher.errors import InputError, SSCError
+from secure_string_cipher.errors import InputError
 from secure_string_cipher.service import (
     access_ops,
     files,
@@ -124,12 +124,12 @@ def _change_password(ctx: Context) -> None:
 
 
 def _add(args: argparse.Namespace, ctx: Context) -> None:
-    if (args.generate and not args.password) or (args.show and not args.generate):
-        raise InputError("--generate goes with --password, and --show with --generate.")
+    if args.generate and not args.password:
+        raise InputError("--generate goes with --password.")
     if args.password:
         generated = passwords.generate() if args.generate else None
         vaults.add_password(ctx, args.label, generated)
-        if generated and args.show:
+        if generated:  # shown once, since nothing shows it later
             out(generated)
     elif args.key:
         vaults.add_key(ctx, args.label)
@@ -153,30 +153,20 @@ def _list(ctx: Context) -> None:
 
 
 def _revoke(args: argparse.Namespace, ctx: Context) -> None:
-    found = vaults.revoke(ctx, args.label, scan=args.scan)
-    if args.scan is None:
-        return
-    if not found:
-        ctx.prompter.notice(f'No file under {args.scan} uses "{args.label}".')
-        return
+    label = args.label
+    found = [] if args.scan is None else vaults.uses(ctx, label, args.scan)
+    if args.scan is not None and not found:
+        ctx.prompter.notice(f'No file under {args.scan} uses "{label}".')
     for path in found:
         out(str(path))
-    if not ctx.prompter.confirm(
-        f"Rotate these {len(found)} files now, so the revoked secret no longer "
-        "opens their future contents?",
-        default=False,
-    ):
-        return
-    failed = 0
-    for path in found:  # one file failing does not stop the rest
-        try:
-            access_ops.rotate(ctx, path, without=args.label)
-        except (SSCError, OSError) as error:
-            failed += 1
-            reason = error.strerror if isinstance(error, OSError) else None
-            ctx.prompter.notice(f"{path}: {reason or error}")
-    if failed:
-        raise OSError(f"{failed} of {len(found)} files could not be rotated.")
+    question = (
+        f'Rotate these {len(found)} files without "{label}", then revoke it?'
+        if found
+        else f'Revoke "{label}"? A file that only it opens will not open again.'
+    )
+    if not args.force and not ctx.prompter.confirm(question, default=False):
+        raise InputError("Not revoked.")
+    access_ops.revoke(ctx, label, found)
 
 
 def _history(args: argparse.Namespace, ctx: Context) -> None:

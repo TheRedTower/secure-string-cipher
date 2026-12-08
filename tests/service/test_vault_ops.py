@@ -14,6 +14,7 @@ from secure_string_cipher.errors import CannotOpen, InputError, VaultError
 from secure_string_cipher.service import (
     files,
     keys,
+    passwords,
     profile_ops,
     settings,
     shred,
@@ -40,6 +41,17 @@ def vault(ctx: Context, prompter: Prompter) -> Context:
 def test_init_adds_this_device(vault: Context, chain: Keychain) -> None:
     assert len(chain.items) == 1
     assert vaults.status(vault) == vaults.Status(State.DEVICE, 0, 0, False)
+
+
+def test_a_master_password_is_checked(ctx: Context, prompter: Prompter) -> None:
+    """Audit finding 6: the master password gets the same check as a file's."""
+    prompter.new_masters.append("a")
+    with pytest.raises(InputError):
+        vaults.init(ctx)
+    assert not vaults.exists(ctx)
+    prompter.new_masters.append("password1")
+    vaults.init(ctx)
+    assert prompter.notices[0] == passwords.WEAK
 
 
 def test_status_without_a_vault_or_keychain(ctx: Context, prompter: Prompter) -> None:
@@ -110,8 +122,10 @@ def test_revoke_finds_the_files_it_opens(
         )
         files.encrypt(vault, io.BytesIO(b"x"), folder / name, choice)
     (folder / "notes.txt").write_text("not SSC")
-    found = vaults.revoke(vault, "work", scan=folder)
-    assert found == [folder / "a.ssc"]
+    assert vaults.uses(vault, "work", folder) == [folder / "a.ssc"]
+    with pytest.raises(InputError):
+        vaults.uses(vault, "work", folder / "missing")
+    vaults.revoke(vault, "work")
     assert "anyone with a copy" in prompter.notices[-1]
     assert [e.status for e in vaults.list_entries(vault)] == ["revoked"]
 
@@ -297,8 +311,9 @@ def test_revoke_finds_files_where_the_entry_is_one_factor(
     files.encrypt(
         vault, io.BytesIO(b"x"), folder / "other.ssc", Choice(vault_label="laptop")
     )
-    assert vaults.revoke(vault, "paper", scan=folder) == [folder / "recovered.ssc"]
-    assert vaults.revoke(vault, "laptop", scan=folder) == [
+    assert vaults.uses(vault, "paper", folder) == [folder / "recovered.ssc"]
+    vaults.revoke(vault, "paper")
+    assert vaults.uses(vault, "laptop", folder) == [
         folder / "keyed.ssc",
         folder / "other.ssc",
         folder / "recovered.ssc",
