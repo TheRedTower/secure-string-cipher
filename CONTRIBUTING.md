@@ -69,7 +69,8 @@ uv run --locked pytest
 
 - **No secret in output:** no password, key or recovery code goes to stdout,
   stderr, logs or error messages. The only exceptions are a new recovery
-  code and `vault add --generate --show`, each shown once.
+  code and the password from `vault add --password --generate`, each shown
+  once.
 - **No silent fallback:** if the OS keychain is unavailable, SSC asks for
   the master password. It never keeps a key in a plain file.
 - **Dependencies:** each one is pinned to an exact version, at least two

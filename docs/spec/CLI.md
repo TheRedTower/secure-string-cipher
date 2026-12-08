@@ -271,9 +271,9 @@ ssc shred <file>
   can keep old copies, and asks for confirmation. `--force` skips the
   question.
 - **Weak passwords:** when a password is typed for encryption, or a new
-  master password is set, SSC rejects
-  one shorter than 8 characters and warns if a strength estimator rates it
-  weak. It does not check passwords at decryption.
+  master password is set, SSC rejects one shorter than 8 characters and
+  warns if a strength estimator rates it weak. It does not check passwords
+  at decryption.
 
 ## 4. Interactive mode
 
