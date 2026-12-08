@@ -178,14 +178,14 @@ def _history(args: argparse.Namespace, ctx: Context) -> None:
             vaults.history_off(ctx)
             ctx.prompter.notice("History is off, and what it held is gone.")
         case "show":
-            shown = vaults.history_show(ctx)
-            if shown is None:
+            document = vaults.read(ctx)  # one unlock for events and labels
+            if document.history is None:
                 ctx.prompter.notice(
                     "History is off. Turn it on with ssc vault history on."
                 )
                 return
-            labels = {e.id: e.label for e in vaults.list_entries(ctx)}
-            for event in shown.events:
+            labels = {e.id: e.label for e in document.entries}
+            for event in document.history.events:
                 name = labels.get(event.entry, "") if event.entry else ""
                 out(f"{event.at}\t{event.action}\t{name}".rstrip())
 

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: ["v3"]
+    branches: ["main", "v3"]
   # Every PR, so stacked PRs (whose base is another step's branch) are checked too.
   pull_request:
   workflow_dispatch:

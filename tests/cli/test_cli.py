@@ -389,7 +389,7 @@ def test_keys_profiles_generate_and_shred(
 
 
 def test_history_and_devices(
-    ssc: Run, vault: None, chain: Keychain, tmp_path: Path
+    ssc: Run, vault: None, chain: Keychain, tmp_path: Path, terminal: Terminal
 ) -> None:
     assert ssc("vault", "history", "show").said.startswith("History is off")
     assert ssc("vault", "history", "on").code == 0
@@ -405,6 +405,10 @@ def test_history_and_devices(
     assert ssc("vault", "remove-device", "g2").code == 0
     assert chain.items == {}
     assert ssc("vault", "status").out.startswith("Vault: locked")
+    terminal.tty = True
+    terminal.hidden_answers.append(MASTER)  # audit finding 15: asked once
+    assert ssc("vault", "history", "show").code == 0
+    terminal.tty = False
     master = secret_file(tmp_path / "m.txt", MASTER)
     assert ssc("vault", "add-device", "--master-password-file", str(master)).code == 0
     assert ssc("vault", "backup", "backup.ssc").code == 0

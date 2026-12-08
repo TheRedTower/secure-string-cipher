@@ -251,9 +251,14 @@ def add_recovery(ctx: Context, label: str) -> doc.Entry:
         return _add_recovery(ctx, session, label)
 
 
-def list_entries(ctx: Context) -> tuple[doc.Entry, ...]:
+def read(ctx: Context) -> doc.Document:
+    """The whole vault document, from one unlock."""
     with edit(ctx) as session:
-        return session.document.entries
+        return session.document
+
+
+def list_entries(ctx: Context) -> tuple[doc.Entry, ...]:
+    return read(ctx).entries
 
 
 def archive(ctx: Context, label: str) -> None:

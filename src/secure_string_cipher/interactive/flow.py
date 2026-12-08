@@ -457,12 +457,12 @@ def _history(ctx: Context, ui: Ui) -> None:
         vaults.history_on(ctx)
         ui.say("✓ History is on")
     elif pick == 1:
-        shown = vaults.history_show(ctx)
-        if shown is None:
+        document = vaults.read(ctx)
+        if document.history is None:
             ui.say("History is off.")
             return
-        labels = {e.id: e.label for e in vaults.list_entries(ctx)}
-        for event in shown.events:
+        labels = {e.id: e.label for e in document.entries}
+        for event in document.history.events:
             name = labels.get(event.entry, "") if event.entry else ""
             ui.say(f"  {event.at}  {event.action}  {name}".rstrip())
 

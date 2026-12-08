@@ -191,6 +191,16 @@ def test_keys(vault: Context, tmp_path: Path) -> None:
     assert keyfile.read(out).key == made.key
 
 
+def test_one_entry_twice_in_a_grant_is_an_input_error(
+    vault: Context, prompter: Prompter
+) -> None:
+    """Audit finding 16: it was an internal error."""
+    prompter.tty = True
+    vaults.add_recovery(vault, "recovery")
+    with pytest.raises(InputError, match="same entry twice"):
+        profile_ops.create(vault, "p", ["recovery+vault:recovery"])
+
+
 def test_profiles_and_the_default(
     vault: Context, prompter: Prompter, settings_path: Path, tmp_path: Path
 ) -> None:
