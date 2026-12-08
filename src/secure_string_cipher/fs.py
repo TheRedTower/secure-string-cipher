@@ -9,6 +9,7 @@ written to, and the vault's folder is under the user's own profile.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import os
 import secrets
@@ -83,6 +84,23 @@ _NO_LINKS = {
 }
 
 
+def _rename_no_replace(temp: Path, path: Path) -> None:
+    """An atomic rename that fails with FileExistsError if `path` exists:
+    renameat2(RENAME_NOREPLACE) on Linux, renamex_np(RENAME_EXCL) on macOS.
+    Where neither exists, refuse rather than risk replacing a file."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    src, dst = os.fsencode(temp), os.fsencode(path)
+    if sys.platform == "darwin" and hasattr(libc, "renamex_np"):
+        result = libc.renamex_np(src, dst, 0x4)  # RENAME_EXCL
+    elif sys.platform.startswith("linux") and hasattr(libc, "renameat2"):
+        result = libc.renameat2(-100, src, -100, dst, 0x1)  # AT_FDCWD, NOREPLACE
+    else:
+        raise OSError(errno.ENOTSUP, "This drive cannot save a file safely", path)
+    if result != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code), str(path))
+
+
 def _publish_new(temp: Path, path: Path) -> None:
     """Move `temp` to `path` atomically, never replacing an existing file."""
     if os.name == "nt":
@@ -93,13 +111,7 @@ def _publish_new(temp: Path, path: Path) -> None:
     except OSError as error:
         if error.errno not in _NO_LINKS:
             raise
-        # No hard links here: claim the name, then move over the empty file.
-        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE))
-        try:
-            os.replace(temp, path)
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
+        _rename_no_replace(temp, path)  # no hard links on this drive
         return
     os.unlink(temp)
 

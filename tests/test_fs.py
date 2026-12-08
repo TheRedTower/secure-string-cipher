@@ -74,7 +74,8 @@ def test_an_error_while_writing_leaves_the_old_file(tmp_path: Path) -> None:
 def test_a_drive_without_hard_links_still_publishes_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Audit finding 3: FAT and exFAT refuse os.link."""
+    """Audit finding 3: FAT and exFAT refuse os.link. Codex on #195: the
+    fallback is an atomic rename that never replaces, not a reservation."""
     if os.name != "posix":
         pytest.skip("Windows publishes with a rename")
 

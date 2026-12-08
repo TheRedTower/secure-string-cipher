@@ -67,7 +67,8 @@ def locked(path: Path) -> Iterator[None]:
     """Hold the vault's lock, or fail with a VaultError if another ssc
     process holds it past the timeout."""
     try:
-        with fs.locked(lock_path(path), timeout=LOCK_TIMEOUT):
+        # By the real path, so a symlink and its target share one lock.
+        with fs.locked(lock_path(path.resolve()), timeout=LOCK_TIMEOUT):
             yield
     except fs.LockTimeout:
         raise VaultError("The vault is in use by another ssc process.") from None
