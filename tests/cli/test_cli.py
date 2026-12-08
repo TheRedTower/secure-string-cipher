@@ -561,3 +561,38 @@ def test_a_history_write_that_fails_does_not_fail_a_decrypt(
     assert done.code == 0
     assert report.read_bytes() == PLAIN
     assert "history could not record it" in done.said
+
+
+@pytest.mark.skipif(not POSIX, reason="SIGHUP and SIGTERM as POSIX sends them")
+@pytest.mark.parametrize("signum", ["SIGHUP", "SIGTERM"])
+def test_a_closed_terminal_cleans_up_like_ctrl_c(
+    tmp_path: Path, pw: Path, signum: str
+) -> None:
+    """Audit finding 5: closing the window mid-write left the hidden
+    temporary file behind."""
+    import signal
+    import subprocess
+    import time
+
+    code = "import sys; from secure_string_cipher.cli import main; sys.exit(main())"
+    env = {**os.environ, "HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path)}
+    args = ["encrypt", "-", "-o", "out.ssc", "--new-password-file", str(pw)]
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, *args],
+        cwd=tmp_path,
+        env=env,
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdin is not None
+    proc.stdin.write(b"x" * 100_000)  # stdin stays open, so the write waits
+    proc.stdin.flush()
+    deadline = time.monotonic() + 60
+    while not list(tmp_path.glob(".ssc-*.tmp")):
+        assert time.monotonic() < deadline and proc.poll() is None
+        time.sleep(0.05)
+    proc.send_signal(getattr(signal, signum))
+    _, err = proc.communicate(timeout=30)
+    assert proc.returncode == 1, err
+    assert b"Cancelled." in err
+    assert not list(tmp_path.glob(".ssc-*")) and not (tmp_path / "out.ssc").exists()
