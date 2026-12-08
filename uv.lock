@@ -819,7 +819,7 @@ wheels = [
 
 [[package]]
 name = "secure-string-cipher"
-version = "3.0.0.dev0"
+version = "3.0.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "argon2-cffi" },
