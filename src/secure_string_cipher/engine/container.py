@@ -102,11 +102,14 @@ def binary_stream(source: Readable) -> tuple[Readable, bool]:
     """Detect the armoured form by its first bytes (FORMAT.md section 8).
     Returns the binary stream and whether the input was armoured.
 
-    Armour is decoded in memory, since it is meant for text-sized messages.
+    Armour is decoded in memory, since it is meant for text-sized messages,
+    and refused past armor.MAX_TEXT.
     """
     start = read_exactly(source, len(armor.BEGIN))
     if start == armor.BEGIN:
-        rest = b"".join(iter(lambda: source.read(1 << 16), b""))
+        rest = read_exactly(source, armor.MAX_TEXT + 1 - len(start))
+        if len(start) + len(rest) > armor.MAX_TEXT:
+            raise armor.too_large()
         return io.BytesIO(armor.decode(start + rest)), True
     return _Prefixed(start, source), False
 

@@ -12,6 +12,17 @@ BEGIN = b"-----BEGIN SSC MESSAGE-----"
 END = b"-----END SSC MESSAGE-----"
 LINE = 64
 _LINE_BYTES = LINE // 4 * 3  # 48 bytes encode to one full line
+# Armour is decoded in memory, at several times its size, so it is kept
+# to text-sized files on both write and read.
+MAX_TEXT = 64 << 20
+
+
+def too_large() -> FormatError:
+    return FormatError(
+        Reason.ARMOR_SIZE,
+        f"The armoured form is for text, up to {MAX_TEXT >> 20} MiB. "
+        "Use the binary form for a larger file.",
+    )
 
 
 class ArmorWriter:
@@ -20,22 +31,29 @@ class ArmorWriter:
     def __init__(self, sink: Writable) -> None:
         self._sink = sink
         self._pending = b""
-        write_all(self._sink, BEGIN + b"\n")
+        self._size = 0
+        self._put(BEGIN + b"\n")
+
+    def _put(self, text: bytes) -> None:
+        self._size += len(text)
+        if self._size > MAX_TEXT:
+            raise too_large()
+        write_all(self._sink, text)
 
     def write(self, data: bytes, /) -> int:
         self._pending += data
         whole = len(self._pending) // _LINE_BYTES * _LINE_BYTES
         for i in range(0, whole, _LINE_BYTES):
             line = self._pending[i : i + _LINE_BYTES]
-            write_all(self._sink, base64.b64encode(line) + b"\n")
+            self._put(base64.b64encode(line) + b"\n")
         self._pending = self._pending[whole:]
         return len(data)
 
     def close(self) -> None:
         if self._pending:
-            write_all(self._sink, base64.b64encode(self._pending) + b"\n")
+            self._put(base64.b64encode(self._pending) + b"\n")
             self._pending = b""
-        write_all(self._sink, END + b"\n")
+        self._put(END + b"\n")
 
 
 def encode(data: bytes) -> bytes:

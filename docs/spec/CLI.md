@@ -25,7 +25,8 @@ mode never shows those words to the person; it says "unlock with".
 - **stdin and stdout:**
   - `-` as the input reads stdin, and `-o -` writes stdout.
   - `--armor` writes the armoured form (FORMAT.md section 8), which is how
-    text is encrypted.
+    text is encrypted. SSC writes and reads at most 64 MiB of armour, since
+    it is decoded in memory; a larger file is an exit 4 error.
   - Decryption detects armour by itself.
   - **`decrypt -o -` writes nothing to stdout until the whole file has
     authenticated**, final chunk included (FORMAT.md section 7.2). That way

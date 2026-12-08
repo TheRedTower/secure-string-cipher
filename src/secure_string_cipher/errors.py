@@ -24,6 +24,7 @@ class Reason(StrEnum):
     ARMOR_LINE_ENDINGS = "armor-line-endings"
     ARMOR_LINE_LENGTH = "armor-line-length"
     ARMOR_BASE64 = "armor-base64"
+    ARMOR_SIZE = "armor-size"
     KEYFILE = "keyfile"
     KEYFILE_KEY_ID = "keyfile-key-id"
     CANNOT_OPEN = "cannot-open"
