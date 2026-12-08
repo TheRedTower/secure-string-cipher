@@ -108,11 +108,6 @@ def _key(line: bytes) -> bytes:
     return key
 
 
-def is_keyfile(data: bytes) -> bool:
-    """SSC recognises a key file by its BEGIN line, never by its name."""
-    return data.startswith(BEGIN)
-
-
 def parse(data: bytes) -> KeyFile:
     """Parse a key file strictly, and check its Key-ID."""
     if len(data) > MAX_SIZE:

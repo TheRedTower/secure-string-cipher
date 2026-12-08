@@ -185,10 +185,11 @@ def test_a_profile_naming_a_revoked_entry_cannot_be_applied() -> None:
 def test_the_vector_vaults_profile_needs_editing_first() -> None:
     """Its second grant names the archived recovery entry "paper"."""
     d = doc.parse(doc.canonical(VAULT["document"]))
-    with pytest.raises(VaultError, match="archived"):
+    with pytest.raises(VaultError, match="archived.*ssc profile delete backup"):
         profiles.apply(d, "backup", lambda: "x")
     laptop = entries.find(d, "laptop")
-    d, _ = profiles.replace(d, "backup", [[doc.Ref(laptop.id)]])
+    d = profiles.delete(d, "backup")
+    d, _ = profiles.create(d, "backup", [[doc.Ref(laptop.id)]])
     policy = profiles.apply(d, "backup", lambda: "x")
     assert len(policy) == 1 and policy[0][0].factor.kind == access.KEY
 

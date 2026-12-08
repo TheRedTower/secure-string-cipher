@@ -412,7 +412,8 @@ def remove_device(ctx: Context, grant: str) -> None:
         keychain.remove_device(session, index, chain, forget=chain is not None)
     ctx.prompter.notice(
         f"Removed {grant}. That device has already seen the vault's key; to "
-        "lock a lost device out, rotate the vault."
+        "lock a lost device out, rotate the vault: ssc access rotate "
+        f"{ctx.vault_path}"
     )
 
 

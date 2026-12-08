@@ -147,10 +147,11 @@ def test_revoke_finds_the_files_it_opens(
     assert [e.status for e in vaults.list_entries(vault)] == ["revoked"]
 
 
-def test_devices(vault: Context, chain: Keychain) -> None:
+def test_devices(vault: Context, prompter: Prompter, chain: Keychain) -> None:
     with pytest.raises(VaultError):
         vaults.add_device(vault)  # already this device
     vaults.remove_device(vault, "g2")
+    assert f"ssc access rotate {vault.vault_path}" in prompter.notices[-1]
     assert chain.items == {}
     assert vaults.status(vault).state == State.LOCKED
     with pytest.raises(InputError):
