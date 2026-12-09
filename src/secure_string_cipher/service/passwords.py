@@ -29,8 +29,8 @@ WEAK = (
 
 
 def is_weak(password: str) -> bool:
-    # zxcvbn's cost grows with length; its first 100 characters are plenty.
-    return bool(zxcvbn.zxcvbn(password[:100])["score"] <= WEAK_SCORE)
+    # zxcvbn refuses more than 72 characters, and they are plenty to rate.
+    return bool(zxcvbn.zxcvbn(password[:72])["score"] <= WEAK_SCORE)
 
 
 def check(ctx: Context, password: str) -> str:

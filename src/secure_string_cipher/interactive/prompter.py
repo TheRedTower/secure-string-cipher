@@ -50,8 +50,10 @@ class UiPrompter:
     def new_master_password(self) -> str:
         for _ in range(TRIES):
             first = self.ui.password("New master password")
-            if not first:
-                self.ui.say("It cannot be empty.")
+            if len(first) < passwords.MIN_LENGTH:
+                self.ui.say(
+                    f"A password must be at least {passwords.MIN_LENGTH} characters."
+                )
                 continue
             if self.ui.password("Type it again") == first:
                 return first

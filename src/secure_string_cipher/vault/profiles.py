@@ -50,7 +50,8 @@ def _check_entries(document: Document, profile: Profile) -> None:
             if entry.status != "active":
                 raise VaultError(
                     f'The profile "{profile.name}" names the {entry.status} entry '
-                    f'"{entry.label}"; edit the profile first.'
+                    f'"{entry.label}". Delete the profile (ssc profile delete '
+                    f"{profile.name}) and create it again."
                 )
             identity = _wire_identity(entry)
             if identity in seen:
@@ -71,18 +72,6 @@ def create(
         raise VaultError(f'There is already a profile "{name}".')
     _check_entries(document, profile)
     document = dataclasses.replace(document, profiles=(*document.profiles, profile))
-    return history.record(document, "profile-change"), profile
-
-
-def replace(
-    document: Document, name: str, grants: Sequence[Sequence[Ref]]
-) -> tuple[Document, Profile]:
-    """Edit a profile's grants in place, keeping its position."""
-    old = find(document, name)
-    profile = Profile(name, tuple(tuple(g) for g in grants))
-    _check_entries(document, profile)
-    profiles = tuple(profile if p is old else p for p in document.profiles)
-    document = dataclasses.replace(document, profiles=profiles)
     return history.record(document, "profile-change"), profile
 
 

@@ -14,6 +14,7 @@ from secure_string_cipher.errors import CannotOpen, InputError, VaultError
 from secure_string_cipher.service import (
     files,
     keys,
+    passwords,
     profile_ops,
     settings,
     shred,
@@ -42,6 +43,17 @@ def test_init_adds_this_device(vault: Context, chain: Keychain) -> None:
     assert vaults.status(vault) == vaults.Status(State.DEVICE, 0, 0, False)
 
 
+def test_a_master_password_is_checked(ctx: Context, prompter: Prompter) -> None:
+    """Audit finding 6: the master password gets the same check as a file's."""
+    prompter.new_masters.append("a")
+    with pytest.raises(InputError):
+        vaults.init(ctx)
+    assert not vaults.exists(ctx)
+    prompter.new_masters.append("password1")
+    vaults.init(ctx)
+    assert prompter.notices[0] == passwords.WEAK
+
+
 def test_status_without_a_vault_or_keychain(ctx: Context, prompter: Prompter) -> None:
     assert vaults.status(ctx).state == State.NONE
     prompter.new_masters.append(MASTER)
@@ -49,6 +61,23 @@ def test_status_without_a_vault_or_keychain(ctx: Context, prompter: Prompter) ->
     vaults.init(ctx)
     assert vaults.status(ctx).state == State.LOCKED
     assert prompter.notices[-1].startswith("No OS keychain is available")
+
+
+def test_a_refused_keychain_still_makes_the_whole_vault(
+    ctx: Context, prompter: Prompter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit finding 10: the vault was left without its recovery code."""
+    assert ctx.keychain is not None
+
+    def refuse(service: str, username: str, password: str) -> None:
+        raise RuntimeError("locked")
+
+    monkeypatch.setattr(ctx.keychain, "set_password", refuse)
+    prompter.new_masters.append(MASTER)
+    vaults.init(ctx, recovery_code=True)
+    assert "The keychain refused the vault key" in prompter.notices[-1]
+    assert [title for title, _ in prompter.shown] == ["Vault recovery code"]
+    assert vaults.status(ctx).state == State.LOCKED
 
 
 def test_init_with_a_recovery_code(ctx: Context, prompter: Prompter) -> None:
@@ -110,16 +139,19 @@ def test_revoke_finds_the_files_it_opens(
         )
         files.encrypt(vault, io.BytesIO(b"x"), folder / name, choice)
     (folder / "notes.txt").write_text("not SSC")
-    found = vaults.revoke(vault, "work", scan=folder)
-    assert found == [folder / "a.ssc"]
+    assert vaults.uses(vault, "work", folder) == [folder / "a.ssc"]
+    with pytest.raises(InputError):
+        vaults.uses(vault, "work", folder / "missing")
+    vaults.revoke(vault, "work")
     assert "anyone with a copy" in prompter.notices[-1]
     assert [e.status for e in vaults.list_entries(vault)] == ["revoked"]
 
 
-def test_devices(vault: Context, chain: Keychain) -> None:
+def test_devices(vault: Context, prompter: Prompter, chain: Keychain) -> None:
     with pytest.raises(VaultError):
         vaults.add_device(vault)  # already this device
     vaults.remove_device(vault, "g2")
+    assert f"ssc access rotate {vault.vault_path}" in prompter.notices[-1]
     assert chain.items == {}
     assert vaults.status(vault).state == State.LOCKED
     with pytest.raises(InputError):
@@ -157,6 +189,16 @@ def test_keys(vault: Context, tmp_path: Path) -> None:
     out = tmp_path / "out.ssckey"
     assert keys.export(vault, "laptop", out) == made.key_id
     assert keyfile.read(out).key == made.key
+
+
+def test_one_entry_twice_in_a_grant_is_an_input_error(
+    vault: Context, prompter: Prompter
+) -> None:
+    """Audit finding 16: it was an internal error."""
+    prompter.tty = True
+    vaults.add_recovery(vault, "recovery")
+    with pytest.raises(InputError, match="same entry twice"):
+        profile_ops.create(vault, "p", ["recovery+vault:recovery"])
 
 
 def test_profiles_and_the_default(
@@ -297,8 +339,9 @@ def test_revoke_finds_files_where_the_entry_is_one_factor(
     files.encrypt(
         vault, io.BytesIO(b"x"), folder / "other.ssc", Choice(vault_label="laptop")
     )
-    assert vaults.revoke(vault, "paper", scan=folder) == [folder / "recovered.ssc"]
-    assert vaults.revoke(vault, "laptop", scan=folder) == [
+    assert vaults.uses(vault, "paper", folder) == [folder / "recovered.ssc"]
+    vaults.revoke(vault, "paper")
+    assert vaults.uses(vault, "laptop", folder) == [
         folder / "keyed.ssc",
         folder / "other.ssc",
         folder / "recovered.ssc",

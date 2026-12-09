@@ -16,7 +16,7 @@ from typing import BinaryIO
 
 from secure_string_cipher import fs
 from secure_string_cipher.engine import access, container, payload
-from secure_string_cipher.errors import CannotOpen, InputError, VaultError
+from secure_string_cipher.errors import CannotOpen, InputError, SSCError, VaultError
 from secure_string_cipher.service import files, vaults
 from secure_string_cipher.service import grants as specs
 from secure_string_cipher.service.context import Context
@@ -90,6 +90,7 @@ def _only_passwords(factors: Sequence[access.Factor]) -> bool:
 def add(ctx: Context, path: Path, spec: str) -> None:
     """`ssc access add <file> --grant <spec>`. Only someone who can open the
     file can add a way in."""
+    path = path.resolve()  # a symlink's target is changed, not the link
     tokens = specs.parse_grant(spec)
     saved: fs.NotDurable | None = None
     with ExitStack() as stack:
@@ -124,6 +125,7 @@ def add(ctx: Context, path: Path, spec: str) -> None:
 
 def remove(ctx: Context, path: Path, grant: str) -> None:
     """`ssc access remove <file> --grant <gN>`. Removal, not revocation."""
+    path = path.resolve()
     index = vaults.grant_index(grant)
 
     def write(out: BinaryIO) -> None:
@@ -150,6 +152,7 @@ def remove(ctx: Context, path: Path, grant: str) -> None:
 def apply(ctx: Context, path: Path, profile: str) -> None:
     """`ssc access apply <file> --profile <name>`: replace the file's grants
     with the profile's, under the same file key."""
+    path = path.resolve()
     saved: fs.NotDurable | None = None
     with ExitStack() as stack:
 
@@ -249,6 +252,20 @@ def _rebuild(
     return [o[k][1]() for o, k in zip(options, picked, strict=True)]
 
 
+def _ask_missing(opener: files.Opener, grant: access.Grant, name: str) -> bool:
+    """Ask for a typed password or recovery code that `grant` needs, as
+    ACCESS.md section 5 requires; False if it needs neither."""
+    kinds = {f.kind for f in grant.factors or ()}
+    if not kinds & {access.PASSWORD, access.VAULT_PASSWORD, access.RECOVERY}:
+        return False
+    opener.ctx.prompter.notice(f"Keeping {name} needs what it was made with.")
+    if kinds & {access.PASSWORD, access.VAULT_PASSWORD}:
+        opener.ask_password()
+    if access.RECOVERY in kinds:
+        opener.ask_recovery()
+    return True
+
+
 def rotate(
     ctx: Context, path: Path, *, force: bool = False, without: str | None = None
 ) -> None:
@@ -260,6 +277,7 @@ def rotate(
     dropped, even where its secret was also supplied another way, such as
     a key file holding the same key, so it opens none of the new contents.
     """
+    path = path.resolve()
 
     def write(out: BinaryIO) -> None:
         with path.open("rb") as handle:
@@ -274,6 +292,13 @@ def rotate(
                     removed.append(f"g{i}")
                     continue
                 rebuilt = _rebuild(opened, grant, creds)
+                if (
+                    rebuilt is None
+                    and not force
+                    and _ask_missing(opener, grant, f"g{i}")
+                ):
+                    creds = opener.credentials()
+                    rebuilt = _rebuild(opened, grant, creds)
                 if rebuilt is None:
                     dropped.append(f"g{i}")
                 else:
@@ -308,3 +333,24 @@ def rotate(
     ctx.prompter.notice("Rotated. Old copies of this file still open as they did.")
     if late is not None:
         raise late
+
+
+def revoke(ctx: Context, label: str, found: Sequence[Path]) -> None:
+    """`ssc vault revoke`: rotate each file in `found` without the entry,
+    then revoke it. Revoking comes last, and not at all if a file fails,
+    since until it is rotated that file may open only with this entry."""
+    failed = 0
+    for path in found:  # one file failing does not stop the rest
+        try:
+            rotate(ctx, path, without=label)
+        except (SSCError, OSError) as error:
+            failed += 1
+            reason = error.strerror if isinstance(error, OSError) else None
+            ctx.prompter.notice(f"{path}: {reason or error}")
+    if failed:
+        raise VaultError(
+            f'{failed} of {len(found)} files could not be rotated, so "{label}" '
+            "is not revoked. Fix them and try again, or revoke it without "
+            "searching a folder."
+        )
+    vaults.revoke(ctx, label)

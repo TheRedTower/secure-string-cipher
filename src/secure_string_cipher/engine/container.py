@@ -102,11 +102,14 @@ def binary_stream(source: Readable) -> tuple[Readable, bool]:
     """Detect the armoured form by its first bytes (FORMAT.md section 8).
     Returns the binary stream and whether the input was armoured.
 
-    Armour is decoded in memory, since it is meant for text-sized messages.
+    Armour is decoded in memory, since it is meant for text-sized messages,
+    and refused past armor.MAX_TEXT.
     """
     start = read_exactly(source, len(armor.BEGIN))
     if start == armor.BEGIN:
-        rest = b"".join(iter(lambda: source.read(1 << 16), b""))
+        rest = read_exactly(source, armor.MAX_TEXT + 1 - len(start))
+        if len(start) + len(rest) > armor.MAX_TEXT:
+            raise armor.too_large()
         return io.BytesIO(armor.decode(start + rest)), True
     return _Prefixed(start, source), False
 
@@ -194,52 +197,3 @@ def replace_payload(
     if writer:
         writer.close()
     return size
-
-
-def add_grant(
-    source: Readable,
-    sink: Writable,
-    credentials: access.Credentials,
-    factors: Sequence[access.NewFactor],
-) -> None:
-    """Append a grant needing all of `factors`. Existing grants, unknown ones
-    included, are kept byte for byte (ACCESS.md section 5)."""
-    opened = unlock(source, credentials)
-    grant = access.new_grant(opened.file_key, factors)
-    rewrite_access(opened, [*opened.header.grants, grant], sink)
-
-
-def remove_grant(
-    source: Readable, sink: Writable, credentials: access.Credentials, index: int
-) -> None:
-    """Drop the grant at `index` (0-based; the CLI's g1 is index 0).
-
-    This is not revocation: the file key and payload are unchanged, so an
-    old copy still opens as before (FORMAT.md section 7.3).
-    """
-    opened = unlock(source, credentials)
-    grants = list(opened.header.grants)
-    if not 0 <= index < len(grants):
-        raise IndexError(f"There is no grant g{index + 1}.")
-    if len(grants) == 1:
-        raise ValueError("A file must keep at least one grant.")
-    del grants[index]
-    rewrite_access(opened, grants, sink)
-
-
-def rotate(
-    source: Readable,
-    sink: Writable,
-    credentials: access.Credentials,
-    policy: Sequence[Sequence[access.NewFactor]],
-) -> int:
-    """Re-encrypt under a new file key and payload nonce, with every kept
-    grant rebuilt from `policy`. Returns the plaintext size.
-
-    As with `decrypt`, the output is only valid once this returns: the old
-    payload is authenticated as it is re-encrypted.
-    """
-    opened = unlock(source, credentials)
-    old = payload.payload_key(opened.file_key, opened.header.fixed)
-    plaintext = payload.ChunkReader(payload.chunks(old, opened.payload))
-    return encrypt(plaintext, sink, policy, armored=opened.armored)

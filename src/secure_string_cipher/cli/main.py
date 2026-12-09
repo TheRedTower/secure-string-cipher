@@ -3,6 +3,7 @@ one plain sentence on stderr and an exit code (CLI.md section 1)."""
 
 from __future__ import annotations
 
+import signal
 import sys
 import traceback
 from collections.abc import Sequence
@@ -58,6 +59,10 @@ def message(error: BaseException) -> str:
     return "SSC hit an internal error. Run the command again with --debug for details."
 
 
+def _interrupt(signum: int, frame: object) -> None:
+    raise KeyboardInterrupt
+
+
 def main(
     argv: Sequence[str] | None = None,
     terminal: Terminal | None = None,
@@ -67,6 +72,11 @@ def main(
     section 4); without one, the help and exit 1. `terminal` and `ui` are
     for tests."""
     args_list = list(sys.argv[1:] if argv is None else argv)
+    # A closed terminal or a kill cleans up as Ctrl-C does, so no
+    # half-written plaintext is left behind.
+    for name in ("SIGHUP", "SIGTERM"):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), _interrupt)
     debug = "--debug" in args_list
     try:
         args = parser.build().parse_args(args_list)

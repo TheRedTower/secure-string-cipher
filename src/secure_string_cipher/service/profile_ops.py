@@ -40,7 +40,10 @@ def create(ctx: Context, name: str, grant_specs: Sequence[str]) -> None:
     parsed = specs.parse_grants(grant_specs)
     with vaults.edit(ctx) as session:
         refs = [_refs(ctx, session, g) for g in parsed]
-        session.document, _ = profiles.create(session.document, name, refs)
+        try:
+            session.document, _ = profiles.create(session.document, name, refs)
+        except ValueError as error:  # such as one entry named twice in a grant
+            raise InputError(str(error)) from None
 
 
 def list_(ctx: Context) -> tuple[doc.Profile, ...]:

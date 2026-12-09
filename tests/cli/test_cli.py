@@ -211,7 +211,7 @@ def test_vault_entries_open_files_without_asking(
 ) -> None:
     status = ssc("vault", "status")
     assert "unlocked with this device" in status.out
-    made = ssc("vault", "add", "work", "--password", "--generate", "--show")
+    made = ssc("vault", "add", "work", "--password", "--generate")
     assert made.code == 0, made.err
     generated = made.out.strip()
     assert len(generated.split()) == passwords.DEFAULT_WORDS
@@ -330,10 +330,33 @@ def test_revoke_scans_and_offers_to_rotate(ssc: Run, vault: None, report: Path) 
     for name, grants in (("a", ["vault:laptop", "vault:usb"]), ("b", ["vault:usb"])):
         flags = [x for g in grants for x in ("--grant", g)]
         assert ssc("encrypt", "report.txt", "-o", f"docs/{name}.ssc", *flags).code == 0
-    found = ssc("vault", "revoke", "laptop", "--scan", "docs")
-    assert found.code == 0
+    found = ssc("vault", "revoke", "laptop", "--scan", "docs", "--force")
+    assert found.code == 0, found.err
     assert found.out.split() == [str(Path("docs/a.ssc"))]
     assert "anyone with a copy" in found.said
+    assert ssc("access", "show", "docs/a.ssc").out == 'g1: key "usb"\n'
+
+
+def test_revoke_asks_first_and_never_strands_a_file(
+    ssc: Run, terminal: Terminal, vault: None, report: Path
+) -> None:
+    """Audit finding 1: revoking the only way into a file used to lock it
+    out for good. The file is rotated first, and the entry is revoked
+    only if every file found could be."""
+    assert ssc("vault", "add", "laptop", "--key").code == 0
+    assert ssc("encrypt", "report.txt", "-o", "only.ssc", "--vault", "laptop").code == 0
+    assert ssc("vault", "revoke", "laptop").err == "ssc: Not revoked.\n"  # no TTY
+    typo = ssc("vault", "revoke", "laptop", "--scan", "nowhere", "--force")
+    assert typo.code == 1 and "nowhere is not a folder" in typo.err
+    terminal.tty = True
+    terminal.lines.append("y")
+    stuck = ssc("vault", "revoke", "laptop", "--scan", ".")
+    assert stuck.code == 3
+    assert "Every way into" in stuck.said
+    assert '"laptop" is not revoked' in stuck.err
+    terminal.tty = False
+    assert "laptop\tkey\tactive" in ssc("vault", "list").out
+    assert ssc("decrypt", "only.ssc", "-o", "back.txt").code == 0
 
 
 def test_keys_profiles_generate_and_shred(
@@ -366,7 +389,7 @@ def test_keys_profiles_generate_and_shred(
 
 
 def test_history_and_devices(
-    ssc: Run, vault: None, chain: Keychain, tmp_path: Path
+    ssc: Run, vault: None, chain: Keychain, tmp_path: Path, terminal: Terminal
 ) -> None:
     assert ssc("vault", "history", "show").said.startswith("History is off")
     assert ssc("vault", "history", "on").code == 0
@@ -382,6 +405,10 @@ def test_history_and_devices(
     assert ssc("vault", "remove-device", "g2").code == 0
     assert chain.items == {}
     assert ssc("vault", "status").out.startswith("Vault: locked")
+    terminal.tty = True
+    terminal.hidden_answers.append(MASTER)  # audit finding 15: asked once
+    assert ssc("vault", "history", "show").code == 0
+    terminal.tty = False
     master = secret_file(tmp_path / "m.txt", MASTER)
     assert ssc("vault", "add-device", "--master-password-file", str(master)).code == 0
     assert ssc("vault", "backup", "backup.ssc").code == 0
@@ -489,9 +516,10 @@ def test_a_failed_rotation_does_not_stop_the_rest_and_is_an_error(
     terminal.tty = True
     terminal.lines.append("y")
     done = ssc("vault", "revoke", "laptop", "--scan", "docs")
-    assert done.code == 4
+    assert done.code == 3
     assert "a.ssc: Permission denied" in done.said
-    assert "1 of 2 files could not be rotated." in done.err
+    assert '1 of 2 files could not be rotated, so "laptop" is not revoked' in done.err
+    assert "laptop\tkey\tactive" in ssc("vault", "list").out
     assert ssc("access", "show", "docs/b.ssc").out.split("\n")[0] == 'g1: key "usb"'
 
 
@@ -537,3 +565,38 @@ def test_a_history_write_that_fails_does_not_fail_a_decrypt(
     assert done.code == 0
     assert report.read_bytes() == PLAIN
     assert "history could not record it" in done.said
+
+
+@pytest.mark.skipif(not POSIX, reason="SIGHUP and SIGTERM as POSIX sends them")
+@pytest.mark.parametrize("signum", ["SIGHUP", "SIGTERM"])
+def test_a_closed_terminal_cleans_up_like_ctrl_c(
+    tmp_path: Path, pw: Path, signum: str
+) -> None:
+    """Audit finding 5: closing the window mid-write left the hidden
+    temporary file behind."""
+    import signal
+    import subprocess
+    import time
+
+    code = "import sys; from secure_string_cipher.cli import main; sys.exit(main())"
+    env = {**os.environ, "HOME": str(tmp_path), "XDG_DATA_HOME": str(tmp_path)}
+    args = ["encrypt", "-", "-o", "out.ssc", "--new-password-file", str(pw)]
+    proc = subprocess.Popen(
+        [sys.executable, "-c", code, *args],
+        cwd=tmp_path,
+        env=env,
+        stdin=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert proc.stdin is not None
+    proc.stdin.write(b"x" * 100_000)  # stdin stays open, so the write waits
+    proc.stdin.flush()
+    deadline = time.monotonic() + 60
+    while not list(tmp_path.glob(".ssc-*.tmp")):
+        assert time.monotonic() < deadline and proc.poll() is None
+        time.sleep(0.05)
+    proc.send_signal(getattr(signal, signum))
+    _, err = proc.communicate(timeout=30)
+    assert proc.returncode == 1, err
+    assert b"Cancelled." in err
+    assert not list(tmp_path.glob(".ssc-*")) and not (tmp_path / "out.ssc").exists()

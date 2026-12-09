@@ -5,7 +5,10 @@ works. It says "unlock with", never "grant" or "factor"."""
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import os
+import shlex
 from collections.abc import Callable
 from pathlib import Path
 
@@ -29,9 +32,15 @@ Screen = Callable[[Context, Ui], None]
 
 def _path(answer: str) -> Path:
     """A typed or dragged-in path: terminals quote a dragged file, or escape
-    its spaces."""
+    its spaces and characters such as brackets and `&`."""
     text = answer.strip()
-    if len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
+    words: list[str] = []
+    if os.name != "nt":  # on Windows a backslash separates folders
+        with contextlib.suppress(ValueError):  # such as a lone apostrophe
+            words = shlex.split(text)
+    if len(words) == 1:
+        text = words[0]
+    elif len(text) >= 2 and text[0] == text[-1] and text[0] in "'\"":
         text = text[1:-1]
     elif "\\ " in text:
         text = text.replace("\\ ", " ")
@@ -285,26 +294,20 @@ def _archive_or_revoke(ctx: Context, ui: Ui) -> None:
         return
     answer = ui.path("Folder to search for files it opens (Enter to skip)").strip()
     folder = _path(answer) if answer else None
-    found = vaults.revoke(ctx, entry.label, scan=folder)
-    ui.say(f'✓ Revoked "{entry.label}"')
-    if folder is None:
-        return
-    if not found:
+    found = [] if folder is None else vaults.uses(ctx, entry.label, folder)
+    if folder is not None and not found:
         ui.say(f"No file under {folder} uses it.")
-        return
     for path in found:
         ui.say(f"  {path}")
-    if ui.confirm(
-        f"Rotate these {_plural(len(found), 'file')}, so the revoked secret no "
-        "longer opens their future contents?",
-        default=False,
-    ):
-        for path in found:
-            try:
-                access_ops.rotate(ctx, path, without=entry.label)
-                ui.say(f"✓ Rotated {path}")
-            except (SSCError, OSError) as error:  # the rest still get rotated
-                ui.say(f"✗ {path}: {_message(error)}")
+    question = (
+        f"Rotate these {_plural(len(found), 'file')} without it, then revoke it?"
+        if found
+        else "Revoke it? A file that only it opens will not open again."
+    )
+    if not ui.confirm(question, default=False):
+        return
+    access_ops.revoke(ctx, entry.label, found)
+    ui.say(f'✓ Revoked "{entry.label}"')
 
 
 def vault(ctx: Context, ui: Ui) -> None:
@@ -454,12 +457,12 @@ def _history(ctx: Context, ui: Ui) -> None:
         vaults.history_on(ctx)
         ui.say("✓ History is on")
     elif pick == 1:
-        shown = vaults.history_show(ctx)
-        if shown is None:
+        document = vaults.read(ctx)
+        if document.history is None:
             ui.say("History is off.")
             return
-        labels = {e.id: e.label for e in vaults.list_entries(ctx)}
-        for event in shown.events:
+        labels = {e.id: e.label for e in document.entries}
+        for event in document.history.events:
             name = labels.get(event.entry, "") if event.entry else ""
             ui.say(f"  {event.at}  {event.action}  {name}".rstrip())
 

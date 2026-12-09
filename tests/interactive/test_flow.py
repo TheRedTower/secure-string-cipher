@@ -4,6 +4,7 @@ with a scripted Ui."""
 from __future__ import annotations
 
 import io
+import os
 import re
 from pathlib import Path
 
@@ -285,6 +286,7 @@ def test_an_archived_entry_can_still_be_revoked(ctx: Context, ui: ScriptedUi) ->
         '"work"  (password, archived)',
         "Revoke",
         "",
+        True,
         "Back",
     )
     assert [e.status for e in vaults.list_entries(ctx)] == ["revoked"]
@@ -533,11 +535,30 @@ def test_one_file_failing_to_rotate_does_not_stop_the_rest(
         "Vault", "Archive or revoke", '"laptop"', "Revoke", "docs", True,
         "Back",
     )  # fmt: skip
-    assert any(s.endswith("a.ssc: Permission denied.") for s in ui.said)
+    assert any(s.endswith("a.ssc: Permission denied") for s in ui.said)
     assert access_ops.show(ctx, docs / "b.ssc") == ['g1: key "usb"']
+    assert [e.status for e in vaults.list_entries(ctx)][0] == "active"
 
 
 def test_turning_the_keychain_off_says_so(ctx: Context, ui: ScriptedUi) -> None:
     with_vault(ctx, ui)
     run(ctx, ui, "Settings", "Use this device's keychain: on", True)
     assert "✓ This device's keychain no longer unlocks the vault" in ui.said
+
+
+@pytest.mark.parametrize(
+    ("typed", "path"),
+    [
+        ("'report (1).pdf'", "report (1).pdf"),
+        ("my file.txt", "my file.txt"),  # typed, not dragged
+        ("Tom's notes.txt", "Tom's notes.txt"),
+        pytest.param(
+            r"report\ \(1\)\ \&\ more.pdf",
+            "report (1) & more.pdf",
+            marks=pytest.mark.skipif(os.name == "nt", reason="POSIX escapes"),
+        ),
+    ],
+)
+def test_a_dragged_in_path(typed: str, path: str) -> None:
+    """Audit finding 11: macOS escapes brackets and `&` as well as spaces."""
+    assert flow._path(typed) == Path(path)

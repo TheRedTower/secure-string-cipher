@@ -111,6 +111,34 @@ def test_rotate_rebuilds_every_grant(
     assert len(access_ops.show(ctx, keyed)) == 1
 
 
+def test_a_symlink_changes_its_target(ctx: Context, keyed: Path) -> None:
+    """Audit finding 4: the link used to be replaced, and the real file
+    kept its old grants."""
+    link = keyed.with_name("link.ssc")
+    link.symlink_to(keyed.name)
+    before = keyed.read_bytes()
+    access_ops.rotate(ctx, link)
+    assert link.is_symlink() and keyed.read_bytes() != before
+
+
+def test_rotate_asks_for_a_password_it_was_not_given(
+    ctx: Context, prompter: Prompter, tmp_path: Path
+) -> None:
+    """Audit finding 8: the vault key opened the file, and the password
+    grant was offered for dropping without being asked for."""
+    prompter.new_masters.append(MASTER)
+    vaults.init(ctx)
+    prompter.confirms.append(False)
+    vaults.add_key(ctx, "laptop")
+    prompter.new_passwords.append(PASSWORD)
+    out = sealed(ctx, tmp_path, Choice(grant_specs=["vault:laptop", "password"]))
+    prompter.secrets.append(PASSWORD)
+    access_ops.rotate(ctx, out)
+    assert "Password for this file" in prompter.asked
+    assert access_ops.show(ctx, out) == ['g1: key "laptop"', "g2: password"]
+    assert opens(Context(Prompter(), passwords=[PASSWORD], use_keychain=False), out)
+
+
 def test_rotate_asks_before_dropping_what_it_cannot_rebuild(
     ctx: Context, prompter: Prompter, tmp_path: Path
 ) -> None:

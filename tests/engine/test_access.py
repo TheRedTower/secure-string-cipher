@@ -245,6 +245,22 @@ def test_armour_rejects(text: bytes, reason: Reason) -> None:
     assert caught.value.reason == reason
 
 
+def test_armour_is_kept_to_text_sizes(
+    pw: access.NewFactor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit finding 9: a 200 MB armoured file took 1.9 GB to open."""
+    monkeypatch.setattr(armor, "MAX_TEXT", 1024)
+    with pytest.raises(FormatError) as caught:
+        container.encrypt(io.BytesIO(bytes(2000)), io.BytesIO(), [[pw]], armored=True)
+    assert caught.value.reason == Reason.ARMOR_SIZE
+    sealed = io.BytesIO()
+    container.encrypt(io.BytesIO(bytes(500)), sealed, [[pw]], armored=True)
+    monkeypatch.setattr(armor, "MAX_TEXT", len(sealed.getvalue()) - 1)
+    with pytest.raises(FormatError) as caught:
+        container.binary_stream(io.BytesIO(sealed.getvalue()))
+    assert caught.value.reason == Reason.ARMOR_SIZE
+
+
 # --- the container -----------------------------------------------------------------
 
 
@@ -331,3 +347,14 @@ def test_recovery_grants_look_alike_and_either_opens() -> None:
     g2 = access.new_grant(FILE_KEY, [access.new_recovery(r2)])
     assert g1.factors == g2.factors
     assert open_with([g1, g2], recovery_codes=[r2]) == FILE_KEY
+
+
+def test_armour_at_the_limit_still_opens(
+    pw: access.NewFactor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sealed = io.BytesIO()
+    container.encrypt(io.BytesIO(bytes(500)), sealed, [[pw]], armored=True)
+    monkeypatch.setattr(armor, "MAX_TEXT", len(sealed.getvalue()))
+    again = io.BytesIO()
+    container.encrypt(io.BytesIO(bytes(500)), again, [[pw]], armored=True)
+    container.binary_stream(io.BytesIO(again.getvalue()))

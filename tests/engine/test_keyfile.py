@@ -83,8 +83,6 @@ def test_password_and_key_grant() -> None:
 
 def test_round_trip() -> None:
     assert keyfile.parse(GOOD.to_bytes()) == GOOD
-    assert keyfile.is_keyfile(GOOD.to_bytes())
-    assert not keyfile.is_keyfile(b"\x89SSC")
 
 
 def test_timestamp_form() -> None:

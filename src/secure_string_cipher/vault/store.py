@@ -67,7 +67,8 @@ def locked(path: Path) -> Iterator[None]:
     """Hold the vault's lock, or fail with a VaultError if another ssc
     process holds it past the timeout."""
     try:
-        with fs.locked(lock_path(path), timeout=LOCK_TIMEOUT):
+        # By the real path, so a symlink and its target share one lock.
+        with fs.locked(lock_path(path.resolve()), timeout=LOCK_TIMEOUT):
             yield
     except fs.LockTimeout:
         raise VaultError("The vault is in use by another ssc process.") from None
@@ -279,7 +280,8 @@ def _read(path: Path, credentials: access.Credentials) -> Session:
     sink = _Bounded()
     key = payload.payload_key(opened.file_key, opened.header.fixed)
     payload.decrypt(key, io.BytesIO(old_payload), sink)
-    return Session(path, opened, old_payload, doc.parse(bytes(sink.data)))
+    # Written to the real file: replacing a symlink would orphan the vault.
+    return Session(path.resolve(), opened, old_payload, doc.parse(bytes(sink.data)))
 
 
 def load(credentials: access.Credentials, path: Path | None = None) -> doc.Document:

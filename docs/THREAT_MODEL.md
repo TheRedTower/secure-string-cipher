@@ -52,7 +52,9 @@ file.
 
 - **Outputs:** they're written to a temporary file in the destination folder
   and renamed into place only once complete. When decrypting to a file, the
-  plaintext is in that folder until the rename.
+  plaintext is in that folder until the rename. On FAT and exFAT drives on
+  macOS, a new output is instead copied in once complete, so a crash during
+  the copy can leave a partial file under the output's name.
 - **`decrypt -o -`:** nothing is written to stdout until the whole file has
   authenticated. Up to 64 MiB is held in memory. Beyond that, it spools to
   an owner-only temporary file in the OS temp folder, deleted afterwards.

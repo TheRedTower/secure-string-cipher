@@ -1,4 +1,5 @@
-"""Changing access (FORMAT.md section 7.3): add, remove and rotate."""
+"""Changing access (FORMAT.md section 7.3): add, remove and rotate, made
+with the same engine calls as service/access_ops.py."""
 
 from __future__ import annotations
 
@@ -7,7 +8,7 @@ import secrets
 
 import pytest
 
-from secure_string_cipher.engine import access, armor, container
+from secure_string_cipher.engine import access, armor, container, payload
 from secure_string_cipher.errors import CannotOpen, FormatError, Reason
 from tests import vectorkit
 
@@ -37,21 +38,30 @@ def unlock(data: bytes, creds: access.Credentials) -> container.Opened:
 
 
 def add(data: bytes, creds: access.Credentials, key: bytes) -> bytes:
+    opened = unlock(data, creds)
+    grant = access.new_grant(opened.file_key, [access.new_key(key)])
     out = io.BytesIO()
-    container.add_grant(io.BytesIO(data), out, creds, [access.new_key(key)])
+    container.rewrite_access(opened, [*opened.header.grants, grant], out)
     return out.getvalue()
 
 
 def remove(data: bytes, creds: access.Credentials, index: int) -> bytes:
+    opened = unlock(data, creds)
+    grants = list(opened.header.grants)
+    del grants[index]
     out = io.BytesIO()
-    container.remove_grant(io.BytesIO(data), out, creds, index)
+    container.rewrite_access(opened, grants, out)
     return out.getvalue()
 
 
 def rotate(data: bytes, creds: access.Credentials, *keys: bytes) -> bytes:
-    out = io.BytesIO()
+    opened = unlock(data, creds)
+    old = payload.payload_key(opened.file_key, opened.header.fixed)
+    plain = payload.ChunkReader(payload.chunks(old, opened.payload))
     policy = [[access.new_key(k)] for k in keys]
-    assert container.rotate(io.BytesIO(data), out, creds, policy) == len(PLAIN)
+    out = io.BytesIO()
+    size = container.encrypt(plain, out, policy, armored=opened.armored)
+    assert size == len(PLAIN)
     return out.getvalue()
 
 
@@ -125,15 +135,6 @@ def test_remove_is_not_revocation() -> None:
     both = add(sealed(), A, KEY_B)
     after = remove(both, B, 0)
     assert unlock(after, B).file_key == unlock(both, A).file_key
-
-
-def test_cannot_remove_the_last_grant_or_a_missing_one() -> None:
-    with pytest.raises(ValueError):
-        remove(sealed(), A, 0)
-    with pytest.raises(IndexError):
-        remove(add(sealed(), A, KEY_B), A, 2)
-    with pytest.raises(IndexError):
-        remove(add(sealed(), A, KEY_B), A, -1)
 
 
 # --- rotate ------------------------------------------------------------------------
