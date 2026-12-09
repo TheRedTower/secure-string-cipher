@@ -21,7 +21,10 @@ mode never shows those words to the person; it says "unlock with".
   given. Interactive mode asks instead.
 - **Atomic writes:** every output goes to a temporary file in the
   destination folder, which is renamed into place only on success
-  (FORMAT.md section 7.5).
+  (FORMAT.md section 7.5). Where a drive can neither hard-link nor rename
+  without replacing (FAT and exFAT on macOS), a new output is created
+  exclusively and the finished temporary file is copied into it; a crash
+  during that copy can leave a partial output.
 - **stdin and stdout:**
   - `-` as the input reads stdin, and `-o -` writes stdout.
   - `--armor` writes the armoured form (FORMAT.md section 8), which is how

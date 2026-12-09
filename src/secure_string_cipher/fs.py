@@ -13,6 +13,7 @@ import ctypes
 import errno
 import os
 import secrets
+import shutil
 import stat
 import sys
 import time
@@ -87,7 +88,7 @@ _NO_LINKS = {
 def _rename_no_replace(temp: Path, path: Path) -> None:
     """An atomic rename that fails with FileExistsError if `path` exists:
     renameat2(RENAME_NOREPLACE) on Linux, renamex_np(RENAME_EXCL) on macOS.
-    Where neither exists, refuse rather than risk replacing a file."""
+    Where neither exists, fail with ENOTSUP rather than risk replacing a file."""
     libc = ctypes.CDLL(None, use_errno=True)
     src, dst = os.fsencode(temp), os.fsencode(path)
     if hasattr(libc, "renamex_np"):  # macOS
@@ -95,7 +96,7 @@ def _rename_no_replace(temp: Path, path: Path) -> None:
     elif hasattr(libc, "renameat2"):  # Linux, glibc 2.28 or newer
         result = libc.renameat2(-100, src, -100, dst, 0x1)  # AT_FDCWD, NOREPLACE
     else:
-        raise OSError(errno.ENOTSUP, "This drive cannot save a file safely", path)
+        raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP), str(path))
     if result != 0:
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code), str(path))
@@ -111,8 +112,45 @@ def _publish_new(temp: Path, path: Path) -> None:
     except OSError as error:
         if error.errno not in _NO_LINKS:
             raise
-        _rename_no_replace(temp, path)  # no hard links on this drive
+        try:
+            _rename_no_replace(temp, path)  # no hard links on this drive
+        except OSError as error:
+            if error.errno not in _NO_RENAME:
+                raise
+            _copy_new(temp, path)  # nor a no-replace rename: FAT on macOS
         return
+    os.unlink(temp)
+
+
+# Errors meaning no no-replace rename here: macOS FAT and exFAT give ENOTSUP,
+# Linux filesystems without RENAME_NOREPLACE give EINVAL, old kernels ENOSYS.
+_NO_RENAME = {
+    errno.EINVAL,
+    errno.ENOSYS,
+    getattr(errno, "ENOTSUP", -1),
+    getattr(errno, "EOPNOTSUPP", -1),
+}
+
+
+def _copy_new(temp: Path, path: Path) -> None:
+    """Create `path` exclusively and copy `temp` into it, so nothing is ever
+    replaced. On failure, `path` is removed only if it is still ours.
+    shortcut: a crash mid-copy leaves a partial `path` (an .ssc file then
+    fails its check) and the drive needs room for two copies; upgrade if
+    macOS gains RENAME_EXCL on these drives."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW | _BINARY
+    fd = os.open(path, flags, FILE_MODE)
+    ours = os.fstat(fd)
+    try:
+        with os.fdopen(fd, "wb") as out, open(temp, "rb") as source:
+            shutil.copyfileobj(source, out)
+            out.flush()
+            os.fsync(out.fileno())
+    except BaseException:
+        with contextlib.suppress(OSError):
+            if os.path.samestat(ours, os.lstat(path)):  # not another writer's
+                os.unlink(path)
+        raise
     os.unlink(temp)
 
 

@@ -92,6 +92,38 @@ def test_a_drive_without_hard_links_still_publishes_once(
     assert [p.name for p in tmp_path.iterdir()] == ["out"]
 
 
+def test_a_drive_without_a_no_replace_rename_copies_into_a_new_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FAT and exFAT on macOS refuse both os.link and renamex_np(RENAME_EXCL)
+    with ENOTSUP, so SSC could not write a new file to a USB stick."""
+    if os.name != "posix":
+        pytest.skip("Windows publishes with a rename")
+
+    def unsupported(*_: object) -> None:
+        raise OSError(errno.ENOTSUP, "Operation not supported")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    monkeypatch.setattr(fs, "_rename_no_replace", unsupported)
+    path = tmp_path / "out"
+    fs.write_atomic(path, lambda out: out.write(b"new"), replace=False)
+    assert path.read_bytes() == b"new"
+    assert stat.S_IMODE(path.stat().st_mode) == fs.FILE_MODE
+    with pytest.raises(FileExistsError):
+        fs.write_atomic(path, lambda out: out.write(b"x"), replace=False)
+    assert path.read_bytes() == b"new"
+    assert [p.name for p in tmp_path.iterdir()] == ["out"]
+
+    def full_drive(source: BinaryIO, out: BinaryIO) -> None:
+        out.write(b"part")
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(fs.shutil, "copyfileobj", full_drive)
+    with pytest.raises(OSError, match="No space"):
+        fs.write_atomic(tmp_path / "two", lambda out: out.write(b"x"), replace=False)
+    assert [p.name for p in tmp_path.iterdir()] == ["out"]
+
+
 def test_a_long_name_is_not_made_longer(tmp_path: Path) -> None:
     """Audit finding 17: the temporary name used to add 22 characters."""
     path = tmp_path / ("a" * 250)  # under the 255 limit, but not with 22 more
