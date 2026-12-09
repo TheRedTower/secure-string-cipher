@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import os
+import shutil
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -118,7 +119,7 @@ def test_a_drive_without_a_no_replace_rename_copies_into_a_new_file(
         out.write(b"part")
         raise OSError(errno.ENOSPC, "No space left on device")
 
-    monkeypatch.setattr(fs.shutil, "copyfileobj", full_drive)
+    monkeypatch.setattr(shutil, "copyfileobj", full_drive)
     with pytest.raises(OSError, match="No space"):
         fs.write_atomic(tmp_path / "two", lambda out: out.write(b"x"), replace=False)
     assert [p.name for p in tmp_path.iterdir()] == ["out"]
